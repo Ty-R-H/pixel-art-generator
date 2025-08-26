@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Art Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Add Cropper.js CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Custom styles for better UX */
+        .control-panel-item {
+            @apply bg-gray-800 p-4 rounded-lg flex flex-col items-start;
+        }
+        .control-panel-item label {
+            @apply mb-2 text-sm font-medium text-gray-300;
+        }
+        .control-panel-item input, .control-panel-item button {
+            @apply w-full;
+        }
+        #pixelCanvas {
+            cursor: crosshair;
+            touch-action: none; /* Prevents scrolling on touch devices when drawing */
+        }
+        .palette-color {
+            transition: transform 0.2s ease-in-out;
+        }
+        .palette-color:hover {
+            transform: scale(1.1);
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* Cropper.js modal styles */
+        #cropModal {
+            @apply fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50;
+        }
+        #cropContainer {
+            max-width: 90vw;
+            max-height: 80vh;
+        }
+        #cropImage {
+            display: block;
+            max-width: 100%;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white antialiased">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-7xl">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-600">Pixel Art Generator</h1>
+            <p class="text-gray-400 mt-2">Create pixel art templates from any image.</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Controls Column -->
+            <div class="lg:col-span-1 space-y-6">
+                <div id="controls-panel" class="bg-gray-800/50 backdrop-blur-sm p-6 rounded-2xl shadow-lg space-y-6">
+                    <!-- Step 1: Upload Image -->
+                    <div class="control-panel-item">
+                        <label for="imageUpload" class="flex items-center space-x-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                            <span>1. Upload Image</span>
+                        </label>
+                        <input type="file" id="imageUpload" accept="image/*" class="text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-purple-500 file:text-white hover:file:bg-purple-600 transition-colors">
+                    </div>
+
+                    <!-- Step 2: Configure Settings -->
+                    <div class="control-panel-item">
+                        <label class="flex items-center space-x-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                            <span>2. Configure</span>
+                        </label>
+                        <div class="w-full space-y-4 pt-2">
+                            <div>
+                                <label for="pixelWidth" class="text-xs text-gray-400">Grid Width</label>
+                                <input type="number" id="pixelWidth" value="50" min="10" max="200" class="bg-gray-700 border border-gray-600 rounded-md p-2 text-white focus:ring-2 focus:ring-purple-500 focus:outline-none w-full">
+                            </div>
+                             <div>
+                                <label for="paletteSize" class="text-xs text-gray-400">Max Palette Size</label>
+                                <input type="range" id="paletteSize" min="2" max="32" value="16" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+                                <span id="paletteSizeValue" class="text-center w-full text-gray-400 text-sm mt-1 block">16 colors</span>
+                            </div>
+                             <div>
+                                <label for="simplificationThreshold" class="text-xs text-gray-400">Color Simplification</label>
+                                <input type="range" id="simplificationThreshold" min="0" max="100" value="25" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+                                <span id="simplificationThresholdValue" class="text-center w-full text-gray-400 text-sm mt-1 block">Threshold: 25</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Step 3: Generate -->
+                    <button id="generateBtn" class="w-full bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white font-bold py-3 px-4 rounded-lg shadow-md transition-all duration-300 ease-in-out transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" disabled>
+                        3. Generate Pixel Art
+                    </button>
+                </div>
+
+                <!-- Image Preview -->
+                <div id="imagePreviewContainer" class="hidden">
+                    <h3 class="text-lg font-semibold mb-2 text-gray-300">Image Preview</h3>
+                    <div class="bg-gray-800/50 p-4 rounded-2xl">
+                        <img id="imagePreview" src="#" alt="Image Preview" class="max-w-full h-auto rounded-lg">
+                    </div>
+                </div>
+                
+                <!-- Palette Display -->
+                <div id="paletteContainer" class="hidden">
+                    <h3 class="text-lg font-semibold mb-2 text-gray-300">Final Color Palette</h3>
+                    <div id="palette" class="bg-gray-800/50 p-4 rounded-2xl grid grid-cols-4 md:grid-cols-5 lg:grid-cols-4 gap-3"></div>
+                </div>
+
+            </div>
+
+            <!-- Output Column -->
+            <div class="lg:col-span-2">
+                <div class="bg-gray-800/50 backdrop-blur-sm p-4 rounded-2xl shadow-lg h-full flex flex-col">
+                    <div id="canvasContainer" class="relative w-full aspect-square flex items-center justify-center bg-gray-900/50 rounded-lg overflow-hidden">
+                        <!-- Canvas will be inserted here -->
+                        <div id="placeholder" class="text-center text-gray-500">
+                            <p>Your pixel art will appear here.</p>
+                            <p class="text-sm">Follow the steps on the left to begin.</p>
+                        </div>
+                         <div id="loader" class="hidden absolute inset-0 bg-gray-900/70 items-center justify-center z-10 flex-col space-y-2">
+                            <div class="loader"></div>
+                            <p class="text-gray-300">Pixelating... this may take a moment.</p>
+                        </div>
+                    </div>
+                    <div id="pixelInfo" class="mt-4 text-center h-6 text-gray-400 text-sm font-mono"></div>
+                    <!-- Grid Toggle -->
+                    <div id="gridToggleContainer" class="mt-4 flex items-center justify-center space-x-2 hidden">
+                        <input type="checkbox" id="showGrid" class="h-4 w-4 rounded border-gray-600 bg-gray-700 text-purple-600 focus:ring-purple-500">
+                        <label for="showGrid" class="text-sm text-gray-400">Show Grid</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Crop Modal -->
+    <div id="cropModal" class="hidden">
+        <div class="bg-gray-800 p-4 rounded-lg shadow-xl flex flex-col">
+            <h2 class="text-xl font-bold mb-4 text-center">Crop Image</h2>
+            <div id="cropContainer">
+                <img id="cropImage" src="">
+            </div>
+            <div class="flex justify-end space-x-4 mt-4">
+                <button id="cancelCropBtn" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded-md text-white font-semibold">Cancel</button>
+                <button id="confirmCropBtn" class="px-4 py-2 bg-purple-600 hover:bg-purple-500 rounded-md text-white font-semibold">Confirm Crop</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Cropper.js Script -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+    <script>
+        // DOM Elements
+        const imageUpload = document.getElementById('imageUpload');
+        const pixelWidthInput = document.getElementById('pixelWidth');
+        const paletteSizeInput = document.getElementById('paletteSize');
+        const paletteSizeValue = document.getElementById('paletteSizeValue');
+        const simplificationThresholdInput = document.getElementById('simplificationThreshold');
+        const simplificationThresholdValue = document.getElementById('simplificationThresholdValue');
+        const generateBtn = document.getElementById('generateBtn');
+        const imagePreviewContainer = document.getElementById('imagePreviewContainer');
+        const imagePreview = document.getElementById('imagePreview');
+        const paletteContainer = document.getElementById('paletteContainer');
+        const paletteDiv = document.getElementById('palette');
+        const canvasContainer = document.getElementById('canvasContainer');
+        const pixelInfo = document.getElementById('pixelInfo');
+        const placeholder = document.getElementById('placeholder');
+        const loader = document.getElementById('loader');
+        const gridToggleContainer = document.getElementById('gridToggleContainer');
+        const showGrid = document.getElementById('showGrid');
+        // Crop Modal Elements
+        const cropModal = document.getElementById('cropModal');
+        const cropImage = document.getElementById('cropImage');
+        const confirmCropBtn = document.getElementById('confirmCropBtn');
+        const cancelCropBtn = document.getElementById('cancelCropBtn');
+
+        let originalImage = null;
+        let pixelatedData = null;
+        let currentPalette = [];
+        let gridWidth = 0;
+        let gridHeight = 0;
+        let cropper = null;
+        
+        // --- Event Listeners ---
+
+        paletteSizeInput.addEventListener('input', (e) => {
+            paletteSizeValue.textContent = `${e.target.value} colors`;
+        });
+
+        simplificationThresholdInput.addEventListener('input', (e) => {
+            simplificationThresholdValue.textContent = `Threshold: ${e.target.value}`;
+        });
+
+        imageUpload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    cropImage.src = event.target.result;
+                    cropModal.classList.remove('hidden');
+                    if (cropper) {
+                        cropper.destroy();
+                    }
+                    cropper = new Cropper(cropImage, {
+                        aspectRatio: 0, // Free aspect ratio
+                        viewMode: 1,
+                        background: false,
+                        autoCropArea: 0.8,
+                    });
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        confirmCropBtn.addEventListener('click', () => {
+            if (cropper) {
+                const croppedCanvas = cropper.getCroppedCanvas();
+                const croppedImageDataUrl = croppedCanvas.toDataURL();
+                
+                originalImage = new Image();
+                originalImage.onload = () => {
+                    imagePreview.src = croppedImageDataUrl;
+                    imagePreviewContainer.classList.remove('hidden');
+                    generateBtn.disabled = false;
+                    cropModal.classList.add('hidden');
+                    cropper.destroy();
+                    cropper = null;
+                };
+                originalImage.src = croppedImageDataUrl;
+            }
+        });
+
+        cancelCropBtn.addEventListener('click', () => {
+            cropModal.classList.add('hidden');
+            if (cropper) {
+                cropper.destroy();
+                cropper = null;
+            }
+            // Reset file input so the same file can be re-uploaded
+            imageUpload.value = '';
+        });
+
+        generateBtn.addEventListener('click', () => {
+            if (originalImage) {
+                generatePixelArt();
+            }
+        });
+
+        showGrid.addEventListener('change', () => {
+            if (canvasContainer.querySelector('canvas')) {
+                drawPixelGrid(); // Redraw with the new grid setting
+            }
+        });
+
+        // --- Core Logic ---
+
+        async function generatePixelArt() {
+            loader.style.display = 'flex';
+            placeholder.style.display = 'none';
+            gridToggleContainer.classList.add('hidden');
+            canvasContainer.querySelector('canvas')?.remove();
+            paletteDiv.innerHTML = '';
+            pixelInfo.textContent = '';
+            paletteContainer.classList.add('hidden');
+
+            await new Promise(resolve => setTimeout(resolve, 50));
+
+            try {
+                gridWidth = parseInt(pixelWidthInput.value);
+                const paletteSize = parseInt(paletteSizeInput.value);
+                const simplificationThreshold = parseInt(simplificationThresholdInput.value);
+                
+                const aspectRatio = originalImage.height / originalImage.width;
+                gridHeight = Math.round(gridWidth * aspectRatio);
+
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = gridWidth;
+                tempCanvas.height = gridHeight;
+                const tempCtx = tempCanvas.getContext('2d');
+                tempCtx.drawImage(originalImage, 0, 0, gridWidth, gridHeight);
+                const imageData = tempCtx.getImageData(0, 0, gridWidth, gridHeight);
+                const pixels = [];
+                for (let i = 0; i < imageData.data.length; i += 4) {
+                    pixels.push([imageData.data[i], imageData.data[i + 1], imageData.data[i + 2]]);
+                }
+
+                let initialPalette = await kMeans(pixels, paletteSize);
+                currentPalette = simplifyPalette(initialPalette, simplificationThreshold);
+                
+                pixelatedData = pixels.map(pixel => {
+                    let closestColor = currentPalette[0];
+                    let minDistance = Infinity;
+                    for (const color of currentPalette) {
+                        const distance = colorDistance(pixel, color);
+                        if (distance < minDistance) {
+                            minDistance = distance;
+                            closestColor = color;
+                        }
+                    }
+                    return closestColor;
+                });
+
+                drawPixelGrid();
+                displayPalette();
+                gridToggleContainer.classList.remove('hidden');
+
+            } catch (error) {
+                console.error("Error generating pixel art:", error);
+                pixelInfo.textContent = "An error occurred. Please try again.";
+            } finally {
+                loader.style.display = 'none';
+            }
+        }
+
+        function simplifyPalette(palette, threshold) {
+            if (threshold === 0) return palette;
+            let simplifiedPalette = palette.map(c => ({ color: c }));
+
+            let merged = true;
+            while (merged) {
+                merged = false;
+                let bestPair = { i: -1, j: -1, distance: Infinity };
+
+                for (let i = 0; i < simplifiedPalette.length; i++) {
+                    for (let j = i + 1; j < simplifiedPalette.length; j++) {
+                        const distance = colorDistance(simplifiedPalette[i].color, simplifiedPalette[j].color);
+                        if (distance < bestPair.distance) {
+                            bestPair = { i, j, distance };
+                        }
+                    }
+                }
+
+                if (bestPair.distance < threshold && bestPair.i !== -1) {
+                    const color1 = simplifiedPalette[bestPair.i].color;
+                    const color2 = simplifiedPalette[bestPair.j].color;
+                    const mergedColor = [
+                        Math.round((color1[0] + color2[0]) / 2),
+                        Math.round((color1[1] + color2[1]) / 2),
+                        Math.round((color1[2] + color2[2]) / 2)
+                    ];
+                    simplifiedPalette[bestPair.i].color = mergedColor;
+                    simplifiedPalette.splice(bestPair.j, 1);
+                    merged = true;
+                }
+            }
+            return simplifiedPalette.map(p => p.color);
+        }
+
+        function drawPixelGrid() {
+            canvasContainer.querySelector('canvas')?.remove();
+            const canvas = document.createElement('canvas');
+            canvas.id = 'pixelCanvas';
+            canvasContainer.appendChild(canvas);
+            const ctx = canvas.getContext('2d');
+
+            const containerSize = canvasContainer.clientWidth;
+            const cellSize = Math.floor(containerSize / gridWidth);
+            const canvasWidth = cellSize * gridWidth;
+            const canvasHeight = cellSize * gridHeight;
+            canvas.width = canvasWidth;
+            canvas.height = canvasHeight;
+            
+            canvas.style.marginTop = `${(containerSize - canvasHeight) / 2}px`;
+
+            for (let y = 0; y < gridHeight; y++) {
+                for (let x = 0; x < gridWidth; x++) {
+                    const index = y * gridWidth + x;
+                    const color = pixelatedData[index];
+                    ctx.fillStyle = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+                    ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+                }
+            }
+            
+            if (showGrid.checked) {
+                drawGridOverlay(ctx, canvasWidth, canvasHeight, cellSize);
+            }
+            
+            canvas.addEventListener('mousemove', (e) => updatePixelInfo(e, canvas, cellSize));
+            canvas.addEventListener('mouseleave', () => pixelInfo.textContent = '');
+        }
+
+        function drawGridOverlay(ctx, width, height, cellSize) {
+            const gridColor = getContrastingGridColor(currentPalette);
+            ctx.strokeStyle = gridColor;
+            ctx.lineWidth = 1;
+
+            for (let x = 0; x <= width; x += cellSize) {
+                ctx.beginPath();
+                ctx.moveTo(x + 0.5, 0);
+                ctx.lineTo(x + 0.5, height);
+                ctx.stroke();
+            }
+
+            for (let y = 0; y <= height; y += cellSize) {
+                ctx.beginPath();
+                ctx.moveTo(0, y + 0.5);
+                ctx.lineTo(width, y + 0.5);
+                ctx.stroke();
+            }
+        }
+
+        function getContrastingGridColor(palette) {
+            if (!palette || palette.length === 0) return 'rgba(255, 255, 255, 0.5)';
+            let totalLuminance = 0;
+            for (const color of palette) {
+                const luminance = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2];
+                totalLuminance += luminance;
+            }
+            const avgLuminance = totalLuminance / palette.length;
+            return avgLuminance > 140 ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.4)';
+        }
+
+        function displayPalette() {
+            paletteDiv.innerHTML = '';
+            const titleElement = paletteContainer.querySelector('h3');
+            titleElement.textContent = `Final Palette (${currentPalette.length} colors)`;
+
+            currentPalette.forEach(color => {
+                const colorBox = document.createElement('div');
+                const hex = rgbToHex(color[0], color[1], color[2]);
+                colorBox.className = 'palette-color w-full h-10 rounded-md shadow-inner flex items-center justify-center text-xs font-mono';
+                colorBox.style.backgroundColor = hex;
+                colorBox.textContent = hex;
+                colorBox.style.color = (color[0] * 0.299 + color[1] * 0.587 + color[2] * 0.114) > 186 ? '#000000' : '#FFFFFF';
+                colorBox.title = `Click to copy ${hex}`;
+                colorBox.onclick = () => {
+                    copyToClipboard(hex);
+                    colorBox.textContent = 'Copied!';
+                    setTimeout(() => { colorBox.textContent = hex; }, 1000);
+                };
+                paletteDiv.appendChild(colorBox);
+            });
+            paletteContainer.classList.remove('hidden');
+        }
+
+        function updatePixelInfo(event, canvas, cellSize) {
+            const rect = canvas.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            const y = event.clientY - rect.top;
+            const gridX = Math.floor(x / cellSize);
+            const gridY = Math.floor(y / cellSize);
+
+            if (gridX >= 0 && gridX < gridWidth && gridY >= 0 && gridY < gridHeight) {
+                const index = gridY * gridWidth + gridX;
+                const color = pixelatedData[index];
+                if (color) {
+                    const hex = rgbToHex(color[0], color[1], color[2]);
+                    pixelInfo.innerHTML = `
+                        <span>X: ${gridX}, Y: ${gridY}</span>
+                        <span class="inline-flex items-center ml-4">
+                            <span class="w-4 h-4 rounded border border-gray-500 mr-2" style="background-color: ${hex}"></span>
+                            ${hex}
+                        </span>
+                    `;
+                }
+            }
+        }
+
+        function colorDistance(c1, c2) {
+            return Math.sqrt(
+                Math.pow(c1[0] - c2[0], 2) +
+                Math.pow(c1[1] - c2[1], 2) +
+                Math.pow(c1[2] - c2[2], 2)
+            );
+        }
+
+        function kMeans(pixels, k) {
+            return new Promise(resolve => {
+                let centroids = [];
+                const uniquePixels = [...new Set(pixels.map(p => JSON.stringify(p)))].map(p => JSON.parse(p));
+                
+                for (let i = 0; i < k; i++) {
+                    centroids.push(uniquePixels[Math.floor(Math.random() * uniquePixels.length)]);
+                }
+
+                const maxIterations = 10;
+                let iterations = 0;
+
+                function iterate() {
+                    if (iterations >= maxIterations) {
+                        resolve(centroids.map(c => c.map(Math.round)));
+                        return;
+                    }
+                    
+                    let clusters = Array.from({ length: k }, () => []);
+                    for (const pixel of pixels) {
+                        let minDistance = Infinity;
+                        let closestCentroidIndex = 0;
+                        for (let i = 0; i < k; i++) {
+                            const distance = colorDistance(pixel, centroids[i]);
+                            if (distance < minDistance) {
+                                minDistance = distance;
+                                closestCentroidIndex = i;
+                            }
+                        }
+                        clusters[closestCentroidIndex].push(pixel);
+                    }
+
+                    let newCentroids = [];
+                    for (let i = 0; i < k; i++) {
+                        if (clusters[i].length > 0) {
+                            const sum = clusters[i].reduce((acc, pixel) => [acc[0] + pixel[0], acc[1] + pixel[1], acc[2] + pixel[2]], [0, 0, 0]);
+                            newCentroids[i] = [sum[0] / clusters[i].length, sum[1] / clusters[i].length, sum[2] / clusters[i].length];
+                        } else {
+                            newCentroids[i] = uniquePixels[Math.floor(Math.random() * uniquePixels.length)];
+                        }
+                    }
+
+                    let distanceMoved = 0;
+                    for(let i = 0; i < k; i++) {
+                        distanceMoved += colorDistance(centroids[i], newCentroids[i]);
+                    }
+
+                    centroids = newCentroids;
+                    iterations++;
+
+                    if (distanceMoved < 1) {
+                         resolve(centroids.map(c => c.map(Math.round)));
+                    } else {
+                        setTimeout(iterate, 0);
+                    }
+                }
+                
+                iterate();
+            });
+        }
+
+        function rgbToHex(r, g, b) {
+            return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1).toUpperCase();
+        }
+
+        function copyToClipboard(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+            } catch (err) {
+                console.error('Failed to copy text: ', err);
+            }
+            document.body.removeChild(ta);
+        }
+    </script>
+</body>
+</html>
